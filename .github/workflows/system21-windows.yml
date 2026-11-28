@@ -1,0 +1,58 @@
+name: System 21 C67 (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/system21-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@e9898307ac31d1a803454791be09ab9973336e1c
+        with:
+          msystem: UCRT64
+          install: >-
+            git make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-llvm
+            mingw-w64-ucrt-x86_64-libc++
+            mingw-w64-ucrt-x86_64-sdl3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build System 21 C67
+        env:
+          OVERRIDE_AR: llvm-ar
+          OVERRIDE_CC: gcc
+          OVERRIDE_CXX: g++
+          ARCHOPTS: "-fuse-ld=lld"
+          USE_SDL3: 1
+        run: |
+          make -j3 SUBTARGET=system21 SOURCES=src/mame/namco/namcos21_c67.cpp NO_OPENGL=0 REGENIE=1
+      - name: Validate and package
+        run: |
+          ./mamesystem21.exe -validate
+          ./mamesystem21.exe -listfull > system21-drivers.txt
+          mkdir -p package
+          cp mamesystem21.exe system21-drivers.txt COPYING package/
+          cp -r bgfx plugins package/
+          # Include redistributable runtime libraries reported by ldd.
+          while IFS= read -r dll; do
+            cp "$dll" package/
+          done < <(ldd ./mamesystem21.exe | awk '{for(i=1;i<=NF;i++) if($i ~ /^\/ucrt64\/bin\/.*\.dll$/) print $i}' | sort -u)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mamesystem21-windows-x64
+          path: package/
+          if-no-files-found: error
